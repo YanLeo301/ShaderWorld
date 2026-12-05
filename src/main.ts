@@ -1,84 +1,33 @@
-import shaderSource from './shader.slang?raw'
+import shaderSource from './shaders/spark.slang?raw'
 import { compileSlang } from './slang'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#canvas')!
 
-const fallbackWGSL = `
-struct Uniforms {
-  resolution: vec2f,
-  time: f32,
-}
-
-@group(0) @binding(0)
-var<uniform> uniforms: Uniforms;
-
-@vertex
-fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
-  let points = array(
-    vec2f(-1.0, -3.0),
-    vec2f(3.0, 1.0),
-    vec2f(-1.0, 1.0),
-  );
-  return vec4f(points[index], 0.0, 1.0);
-}
-
-@fragment
-fn fragmentMain(@builtin(position) frag: vec4f) -> @location(0) vec4f {
-  let uv = (frag.xy * 2.0 - uniforms.resolution) / uniforms.resolution.y;
-  let t = uniforms.time * 0.18;
-
-  var color = 0.0;
-  for (var i = 0u; i < 5u; i++) {
-    let fi = f32(i);
-    let position = uv * (1.15 + fi * 0.09);
-    color += sin(position.x * 2.2 + sin(position.y * 2.0 + t + fi) + t) * 0.12;
-  }
-
-  let distanceFromCenter = length(uv);
-  let glow = exp(-distanceFromCenter * 1.35);
-  let aurora = vec3f(0.12, 0.22, 0.28) + vec3f(0.55, 0.9, 0.55) * color;
-
-  return vec4f(aurora * glow + vec3f(0.025, 0.035, 0.06), 1.0);
-}
-`
-
 async function start() {
   if (!navigator.gpu) {
-    fallback2D()
-    return
+    throw new Error('WebGPU is not supported by this browser.')
   }
 
-  let adapter: GPUAdapter | null
-  try {
-    adapter = await navigator.gpu.requestAdapter()
-  } catch (error) {
-    console.warn('WebGPU adapter unavailable.', error)
-    fallback2D()
-    return
-  }
-
+  const adapter = await navigator.gpu.requestAdapter()
   if (!adapter) {
-    fallback2D()
-    return
+    throw new Error('No suitable WebGPU adapter was found.')
   }
 
   const device = await adapter.requestDevice()
   const context = canvas.getContext('webgpu')
-  if (!context) return
+  if (!context) {
+    throw new Error('Could not create a WebGPU canvas context.')
+  }
 
   const format = navigator.gpu.getPreferredCanvasFormat()
   context.configure({ device, format, alphaMode: 'opaque' })
 
-  let shaderWGSL = fallbackWGSL
-
-  try {
-    const compiled = await compileSlang(shaderSource)
-    shaderWGSL = compiled.fragment
-  } catch (error) {
-    console.warn('Slang compilation failed; using fallback WGSL.', error)
-  }
-
-  const module = device.createShaderModule({ code: shaderWGSL })
+  const compiled = await compileSlang(shaderSource)
+  const module = device.createShaderModule({ code: compiled.fragment })
+  const uniformBuffer = device.createBuffer({
+    size: 16,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  })
 
   const pipeline = device.createRenderPipeline({
     layout: 'auto',
@@ -86,6 +35,13 @@ async function start() {
     fragment: { module, entryPoint: 'fragmentMain', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   })
+
+  const bindGroup = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
+  })
+  const uniformData = new Float32Array(4)
+  const startedAt = performance.now()
 
   const draw = () => {
     const dpr = Math.min(window.devicePixelRatio, 2)
@@ -96,6 +52,11 @@ async function start() {
       canvas.width = width
       canvas.height = height
     }
+
+    uniformData[0] = width
+    uniformData[1] = height
+    uniformData[2] = (performance.now() - startedAt) * 0.001
+    device.queue.writeBuffer(uniformBuffer, 0, uniformData)
 
     const encoder = device.createCommandEncoder()
     const pass = encoder.beginRenderPass({
@@ -108,43 +69,11 @@ async function start() {
     })
 
     pass.setPipeline(pipeline)
+    pass.setBindGroup(0, bindGroup)
     pass.draw(3)
     pass.end()
     device.queue.submit([encoder.finish()])
 
-    requestAnimationFrame(draw)
-  }
-
-  requestAnimationFrame(draw)
-}
-
-const fallback2D = () => {
-  const context = canvas.getContext('2d')
-  if (!context) return
-
-  const draw = (now: number) => {
-    const dpr = Math.min(window.devicePixelRatio, 2)
-    const width = Math.max(1, Math.floor(canvas.clientWidth * dpr))
-    const height = Math.max(1, Math.floor(canvas.clientHeight * dpr))
-
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width
-      canvas.height = height
-    }
-
-    const gradient = context.createRadialGradient(
-      width * (0.5 + Math.sin(now * 0.0004) * 0.12),
-      height * 0.48,
-      0,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.7,
-    )
-    gradient.addColorStop(0, '#8abfb4')
-    gradient.addColorStop(0.35, '#1a3a43')
-    gradient.addColorStop(1, '#080b10')
-    context.fillStyle = gradient
-    context.fillRect(0, 0, width, height)
     requestAnimationFrame(draw)
   }
 
