@@ -25,10 +25,11 @@ export type SlangComponent = {
 }
 
 const loadWasmModule = async (): Promise<SlangModule> => {
-  const compilerUrl = new URL('/slang/slang-wasm.js', window.location.origin).href
+  const baseUrl = import.meta.env.BASE_URL
+  const compilerUrl = new URL(`${baseUrl}slang/slang-wasm.js`, window.location.origin).href
   // The Emscripten module is an ES module with a default async factory.
   const compilerModule = await import(/* @vite-ignore */ compilerUrl)
-  return compilerModule.default({ locateFile: () => '/slang/slang-wasm.wasm' })
+  return compilerModule.default({ locateFile: () => `${baseUrl}slang/slang-wasm.wasm` })
 }
 
 export async function compileSlang(
