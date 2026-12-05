@@ -1,4 +1,4 @@
-import shaderSource from './shaders/spark.slang?raw'
+import shaderSource from './shaders/fireflies.slang?raw'
 import { compileSlang } from './slang'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#canvas')!
