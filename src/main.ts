@@ -44,7 +44,7 @@ async function start() {
   const startedAt = performance.now()
 
   const draw = () => {
-    const dpr = Math.min(window.devicePixelRatio, 2)
+    const dpr = Math.min(window.devicePixelRatio, 1.5)
     const width = Math.max(1, Math.floor(canvas.clientWidth * dpr))
     const height = Math.max(1, Math.floor(canvas.clientHeight * dpr))
 
